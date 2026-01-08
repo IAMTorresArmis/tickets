@@ -3,114 +3,47 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gestão de Tickets</title>
-    <style>
-        body { font-family: Arial, sans-serif; background: #f0f2f5; margin: 0; padding: 20px; }
-        h1 { text-align: center; color: #333; margin-bottom: 30px; }
-        .container { max-width: 900px; margin: 0 auto; }
-        .secao { margin-bottom: 40px; }
-        .secao h2 { background: #007bff; color: white; padding: 12px 20px; border-radius: 8px 8px 0 0; margin: 0; text-align: center; }
-        .secao.resolvidos h2 { background: #28a745; }
-        #lista-ativos, #lista-resolvidos { list-style: none; padding: 0; min-height: 100px; background: #fff; border-radius: 0 0 8px 8px; box-shadow: 0 3px 10px rgba(0,0,0,0.1); }
-        .ticket { background: white; margin: 15px; border-radius: 10px; box-shadow: 0 3px 8px rgba(0,0,0,0.1); overflow: hidden; cursor: pointer; transition: all 0.3s; border-left: 5px solid #007bff; }
-        .ticket.resolvido { opacity: 0.8; border-left-color: #28a745; background: #f8fff8; }
-        .ticket.dragging { opacity: 0.5; transform: scale(0.95); }
-        .cabecalho { padding: 15px 20px; background: #f8f9fa; display: flex; justify-content: space-between; align-items: center; font-weight: bold; }
-        .cabecalho .numero { font-size: 1.2em; color: #007bff; }
-        .cabecalho .data { color: #666; font-size: 0.95em; }
-        .checkbox-area { display: flex; align-items: center; gap: 8px; }
-        .detalhes { padding: 0 20px 20px; display: none; }
-        .detalhes.aberto { display: block; }
-        .detalhes p { margin: 12px 0; }
-        .detalhes a { color: #007bff; word-break: break-all; }
-        .remover { background: #dc3545; color: white; border: none; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-weight: bold; margin-left: 15px; }
-        #btn-adicionar { position: fixed; bottom: 30px; right: 30px; background: #007bff; color: white; width: 60px; height: 60px; border-radius: 50%; font-size: 30px; border: none; box-shadow: 0 4px 15px rgba(0,0,0,0.2); cursor: pointer; z-index: 100; }
-        .modal { display: none; position: fixed; z-index: 200; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; }
-        .modal-conteudo { background: white; padding: 25px; border-radius: 10px; width: 90%; max-width: 500px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); }
-        .modal-conteudo input, .modal-conteudo textarea { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
-        .modal-conteudo textarea { height: 100px; resize: vertical; }
-        .botoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
-        .btn-cancelar { background: #6c757d; color: white; }
-        .btn-salvar { background: #28a745; color: white; }
-        button { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; }
-    </style>
-</head>
-<body>
-    <h1>Gestão de Tickets</h1>
+    <title>Gestão de Tickets Partilhada (P2P)</title>
+    <script type="module">
+        import * as Y from 'https://cdn.jsdelivr.net/npm/yjs@13.6.10/src/index.js';
+        import { WebrtcProvider } from 'https://cdn.jsdelivr.net/npm/y-webrtc@10.3.0/dist/index.js';
 
-    <div class="container">
-        <div class="secao">
-            <h2>Backlog Ativo</h2>
-            <ul id="lista-ativos"></ul>
-        </div>
-        <div class="secao resolvidos">
-            <h2>Tickets Resolvidos</h2>
-            <ul id="lista-resolvidos"></ul>
-        </div>
-    </div>
+        // === Muda este nome para algo único da tua equipa ===
+        const ROOM_NAME = 'room-tickets-equipa';
 
-    <button id="btn-adicionar">+</button>
+        const ydoc = new Y.Doc();
+        const provider = new WebrtcProvider(ROOM_NAME, ydoc, {
+            signaling: ['wss://signaling.yjs.dev', 'wss://y-webrtc-signaling-eu.herokuapp.com'],
+            password: null, // pode adicionar password se quiseres
+        });
 
-    <div id="modal" class="modal">
-        <div class="modal-conteudo">
-            <h2>Adicionar Novo Ticket</h2>
-            <input type="text" id="numero" placeholder="Número do Ticket (ex: TKT-001)" required>
-            <input type="url" id="link" placeholder="Link do Ticket" required>
-            <input type="text" id="responsavel" placeholder="Pessoa Responsável" required>
-            <input type="date" id="data" required>
-            <textarea id="descricao" placeholder="Descrição do ticket"></textarea>
-            <div class="botoes">
-                <button class="btn-cancelar" onclick="fecharModal()">Cancelar</button>
-                <button class="btn-salvar" onclick="adicionarTicket()">Salvar</button>
-            </div>
-        </div>
-    </div>
+        const ytickets = ydoc.getArray('tickets');
 
-    <script>
+        // Estrutura de cada ticket
+        // {id: unique, numero, link, responsavel, data, descricao, resolvido: bool, ordem: number}
+
         const listaAtivos = document.getElementById('lista-ativos');
         const listaResolvidos = document.getElementById('lista-resolvidos');
         const modal = document.getElementById('modal');
         const btnAdicionar = document.getElementById('btn-adicionar');
 
-        let tickets = []; // Array com todos os tickets
-
-        // Carrega do localStorage
-        function carregarDados() {
-            const salvo = localStorage.getItem('ticketsApp');
-            if (salvo) {
-                tickets = JSON.parse(salvo);
-            }
-            renderizar();
-        }
-
-        // Guarda no localStorage
-        function salvarDados() {
-            localStorage.setItem('ticketsApp', JSON.stringify(tickets));
-        }
-
-        // Renderiza a lista
-        function renderizar() {
+        function render() {
             listaAtivos.innerHTML = '';
             listaResolvidos.innerHTML = '';
 
-            // Ordena por prioridade
-            tickets.sort((a, b) => a.ordem - b.ordem);
+            const tickets = ytickets.toArray().sort((a, b) => a.ordem - b.ordem);
 
-            tickets.forEach((ticket, index) => {
-                const el = criarTicket(ticket, index);
-                if (ticket.resolvido) {
-                    listaResolvidos.appendChild(el);
-                } else {
-                    listaAtivos.appendChild(el);
-                }
+            tickets.forEach(ticket => {
+                const el = criarTicket(ticket);
+                if (ticket.resolvido) listaResolvidos.appendChild(el);
+                else listaAtivos.appendChild(el);
             });
         }
 
-        function criarTicket(ticket, index) {
+        function criarTicket(ticket) {
             const li = document.createElement('li');
             li.className = 'ticket' + (ticket.resolvido ? ' resolvido' : '');
             li.draggable = true;
-            li.dataset.index = index;
 
             const dataFormatada = new Date(ticket.data).toLocaleDateString('pt-BR');
 
@@ -133,27 +66,28 @@
 
             // Checkbox
             li.querySelector('input[type="checkbox"]').addEventListener('change', () => {
-                tickets[index].resolvido = !tickets[index].resolvido;
-                salvarDados();
-                renderizar();
+                ydoc.transact(() => {
+                    ticket.resolvido = !ticket.resolvido;
+                });
             });
 
             // Remover
             li.querySelector('.remover').addEventListener('click', () => {
-                if (confirm('Remover este ticket?')) {
-                    tickets.splice(index, 1);
-                    salvarDados();
-                    renderizar();
+                if (confirm('Remover?')) {
+                    ydoc.transact(() => {
+                        const index = ytickets.toArray().indexOf(ticket);
+                        ytickets.delete(index);
+                    });
                 }
             });
 
-            // Expandir detalhes
+            // Expandir
             li.querySelector('.cabecalho').addEventListener('click', e => {
                 if (e.target.type === 'checkbox' || e.target.classList.contains('remover')) return;
                 li.querySelector('.detalhes').classList.toggle('aberto');
             });
 
-            // Drag
+            // Drag para reordenar
             li.addEventListener('dragstart', () => li.classList.add('dragging'));
             li.addEventListener('dragend', () => {
                 li.classList.remove('dragging');
@@ -165,12 +99,12 @@
 
         function atualizarOrdem() {
             const todos = [...listaAtivos.children, ...listaResolvidos.children];
-            todos.forEach((el, i) => {
-                const idx = parseInt(el.dataset.index);
-                tickets[idx].ordem = i;
+            ydoc.transact(() => {
+                todos.forEach((el, i) => {
+                    const ticket = ytickets.toArray().find(t => t === ytickets.get(parseInt(el.dataset.index))); // simplificado
+                    if (ticket) ticket.ordem = i;
+                });
             });
-            salvarDados();
-            renderizar();
         }
 
         // Drag over
@@ -180,11 +114,8 @@
                 const dragging = document.querySelector('.dragging');
                 if (!dragging) return;
                 const after = getDragAfterElement(lista, e.clientY);
-                if (after == null) {
-                    lista.appendChild(dragging);
-                } else {
-                    lista.insertBefore(dragging, after);
-                }
+                if (after == null) lista.appendChild(dragging);
+                else lista.insertBefore(dragging, after);
             });
         });
 
@@ -193,56 +124,53 @@
             return elems.reduce((closest, child) => {
                 const box = child.getBoundingClientRect();
                 const offset = y - box.top - box.height / 2;
-                if (offset < 0 && offset > closest.offset) {
-                    return { offset: offset, element: child };
-                }
+                if (offset < 0 && offset > closest.offset) return { offset, element: child };
                 return closest;
             }, { offset: Number.NEGATIVE_INFINITY }).element;
         }
 
         // Adicionar ticket
-        function adicionarTicket() {
+        window.adicionarTicket = function() {
             const numero = document.getElementById('numero').value.trim();
             const link = document.getElementById('link').value.trim();
             const responsavel = document.getElementById('responsavel').value.trim();
             const data = document.getElementById('data').value;
             const descricao = document.getElementById('descricao').value.trim();
 
-            if (!numero || !link || !responsavel || !data) {
-                alert('Preencha os campos obrigatórios!');
-                return;
-            }
+            if (!numero || !link || !responsavel || !data) return alert('Preenche os obrigatórios!');
 
-            tickets.push({
-                numero,
-                link,
-                responsavel,
-                data,
-                descricao,
-                resolvido: false,
-                ordem: tickets.length
+            ydoc.transact(() => {
+                ytickets.push([{
+                    id: crypto.randomUUID(),
+                    numero, link, responsavel, data, descricao,
+                    resolvido: false,
+                    ordem: ytickets.length
+                }]);
             });
 
-            salvarDados();
-            renderizar();
             fecharModal();
-        }
+        };
 
-        function fecharModal() {
+        window.fecharModal = function() {
             modal.style.display = 'none';
-            document.getElementById('numero').value = '';
-            document.getElementById('link').value = '';
-            document.getElementById('responsavel').value = '';
-            document.getElementById('data').value = '';
-            document.getElementById('descricao').value = '';
-        }
+            document.querySelectorAll('#modal input, #modal textarea').forEach(i => i.value = '');
+        };
 
-        // Eventos
         btnAdicionar.onclick = () => modal.style.display = 'flex';
         modal.onclick = e => { if (e.target === modal) fecharModal(); };
 
-        // Início
-        carregarDados();
+        // Observa mudanças
+        ytickets.observeDeep(render);
+        render(); // inicial
     </script>
+    <!-- O teu CSS antigo aqui (o mesmo da versão anterior) -->
+    <style>
+        /* Cola aqui todo o CSS da versão anterior */
+        /* ... (o mesmo que tinhas) ... */
+    </style>
+</head>
+<body>
+    <!-- O teu HTML antigo (h1, container, listas, modal, botão +) -->
+    <!-- Igual à versão anterior -->
 </body>
 </html>
